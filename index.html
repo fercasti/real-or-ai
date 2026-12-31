@@ -1,6 +1,15 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-EP5Q5335Z3"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+
+    gtag('config', 'G-EP5Q5335Z3');
+  </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AI Race</title>
@@ -71,6 +80,7 @@ canvas{width:100%;height:100%;display:block;transform:scaleX(-1)}
   font-family:inherit;
 }
 .nb:hover,.nb:focus{background:rgba(255,0,255,.15);box-shadow:0 0 20px rgba(255,0,255,.5),inset 0 0 20px rgba(255,0,255,.1)}
+.modeRow{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:8px}
 .bs{margin-top:12px;font-size:clamp(12px,1.4vw,15px);color:#FFD166;text-shadow:0 0 5px rgba(255,209,102,.5)}
 .pulse{animation:bp 1.2s ease-in-out infinite}
 @keyframes bp{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
@@ -105,21 +115,6 @@ canvas{width:100%;height:100%;display:block;transform:scaleX(-1)}
   padding:2px 10px;background:rgba(10,10,26,.7);border-radius:4px;
 }
 </style>
-<head>
-  <!-- other stuff -->
-
-  <!-- Google Analytics -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-EP5Q5335Z3"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-
-    gtag('config', 'G-EP5Q5335Z3');
-  </script>
-
-</head>
-  
 </head>
 <body>
 <div id="game-container">
@@ -150,7 +145,13 @@ canvas{width:100%;height:100%;display:block;transform:scaleX(-1)}
           <p>Collect coins for score · teal gems · W = speed boost</p>
           <p>Wrong lane or crash = game over (one run)</p>
         </div>
-        <button id="bp" class="nb pulse" onclick="window._start()">PLAY</button>
+        <div class="modeRow">
+          <button id="bp-tutorial" class="nb" onclick="window._start('tutorial')">TUTORIAL</button>
+          <button id="bp-easy" class="nb" onclick="window._start('easy')">EASY</button>
+          <button id="bp-hard" class="nb pulse" onclick="window._start('hard')">HARD</button>
+        </div>
+        <p class="bs">New here? Try TUTORIAL first — wrong answers just flash red, nothing ends</p>
+        <p class="bs">Enter/Space starts Hard · Retry keeps your last mode</p>
         <p id="mb" class="bs"></p>
       </div>
     </div>
@@ -167,6 +168,17 @@ canvas{width:100%;height:100%;display:block;transform:scaleX(-1)}
         <p id="rx" class="sub"></p>
         <p id="rb" class="bs"></p>
         <button class="nb" onclick="window._start()">RETRY</button>
+      </div>
+    </div>
+    <div id="tutdone" class="screen hidden">
+      <div class="pc">
+        <h2>TUTORIAL COMPLETE</h2>
+        <p id="td" class="sub"></p>
+        <p class="bs">Ready for a real run?</p>
+        <div class="modeRow">
+          <button class="nb" onclick="window._start('easy')">PLAY EASY</button>
+          <button class="nb pulse" onclick="window._start('hard')">PLAY HARD</button>
+        </div>
       </div>
     </div>
     <div id="flash-overlay"></div>
@@ -261,12 +273,17 @@ const COL = {
   CYAN: 0x00FFFF, MAG: 0xFF00FF, BG: 0x0A0A1A, ROAD: 0x111122,
   OK: 0x06D6A0, ERR: 0xEF476F, VEH: 0x06A3FF, LIGHT: 0xFFD166, GRAY: 0x8E8E8E,
 };
+/** Tutorial mode: fixed number of gates, then a summary screen (see `triggerTutorialComplete`). */
+const TUTORIAL_GATE_COUNT = 6;
 
 // ═══════════════════════════════════════════════════════
 // STATE
 // ═══════════════════════════════════════════════════════
 const S = {
   mode: 'LOADING', coins: 0, gatesCorrect: 0,
+  difficulty: 'hard',
+  /** Gates fully resolved (right or wrong) in the current run — used to end Tutorial mode after `TUTORIAL_GATE_COUNT`. */
+  tutorialDecided: 0,
   targetGates: 0, gatesSpawned: 0,
   best: parseInt(localStorage.getItem('AI_Race_v1_best_coins') || localStorage.getItem('AI_Race_v1_highscore') || '0'),
   pZ: 0,
@@ -291,6 +308,12 @@ const S = {
   droneFireReady: false,
   droneConsumed: false,
 };
+function isEasyMode() {
+  return S.difficulty === 'easy';
+}
+function isTutorialMode() {
+  return S.difficulty === 'tutorial';
+}
 const fx = {
   shakeI: 0,
   shakeT: 0,
@@ -323,6 +346,8 @@ const dom = {
   rx: document.getElementById('rx'),
   rb: document.getElementById('rb'),
   mb: document.getElementById('mb'),
+  tutdone: document.getElementById('tutdone'),
+  td: document.getElementById('td'),
   flash: document.getElementById('flash-overlay'),
   floats: document.getElementById('floating-texts'),
   hl: document.getElementById('hl'),
@@ -3297,6 +3322,10 @@ function updateVehicleForLaneSide() {
 
 function updateDroneFollower() {
   if (!droneFollowerRoot) return;
+  if (isEasyMode() || isTutorialMode()) {
+    droneFollowerRoot.visible = false;
+    return;
+  }
   if (S.droneConsumed) {
     droneFollowerRoot.visible = false;
     return;
@@ -3384,6 +3413,7 @@ function blurHorizonBillboardImage() {
 }
 
 function tryActivateDroneShot() {
+  if (isEasyMode() || isTutorialMode()) return;
   if (S.mode !== 'PLAYING' || !S.droneFireReady) return;
   const pending = gatePool.active.find(g => !g.userData.decided);
   if (!pending) return;
@@ -3456,6 +3486,11 @@ function mkGate() {
   const fr = new THREE.Mesh(fgeo.clone(), new THREE.MeshBasicMaterial({ map: floorReal, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
   fr.rotation.x = -Math.PI / 2;
   fr.position.set(1.5, 0.015, 6); g.add(fr);
+
+  // Arch materials recolored for Tutorial mode's correct/wrong feedback (see `flashGateColor`).
+  g.userData.archMats = [lp.material, rp.material, tb.material];
+  g.userData.flashT = 0;
+  g.userData.flashFrom = new THREE.Color();
 
   g.visible = false;
   applyWorldLayer(g, L_AVATAR);
@@ -3805,6 +3840,18 @@ const gatePool = { pool: [], active: [] };
 function initGates() {
   for (let i = 0; i < C.GATE_POOL; i++) gatePool.pool.push(mkGate());
 }
+/** Duration (s) of a gate arch's correct/wrong color flash before it fades back to magenta. */
+const GATE_FLASH_DUR = 0.6;
+const GATE_COLOR_MAG = new THREE.Color(COL.MAG);
+const GATE_COLOR_OK = new THREE.Color(COL.OK);
+const GATE_COLOR_ERR = new THREE.Color(COL.ERR);
+/** Tints a gate's arch (pillars + top bar) and starts its fade back to magenta — used for Tutorial mode's correct/wrong feedback. */
+function flashGateColor(g, color) {
+  if (!g.userData.archMats) return;
+  g.userData.flashT = GATE_FLASH_DUR;
+  g.userData.flashFrom.copy(color);
+  for (const m of g.userData.archMats) m.color.copy(color);
+}
 function spawnGate(z, imgData) {
   if (!imgData) return null;
   const g = gatePool.pool.pop();
@@ -3815,6 +3862,10 @@ function spawnGate(z, imgData) {
   g.position.set(c.x, 0, c.z);
   g.rotation.y = roadYawAtZ(z);
   g.userData.decided = false;
+  g.userData.flashT = 0;
+  if (g.userData.archMats) {
+    for (const m of g.userData.archMats) m.color.copy(GATE_COLOR_MAG);
+  }
   // left side (-1) = AI lane, right side (+1) = REAL lane
   g.userData.correct = imgData.ans === 'ai' ? -1 : 1;
   gatePool.active.push(g);
@@ -3834,15 +3885,25 @@ function despawnGate(g) {
   if (i !== -1) gatePool.active.splice(i, 1);
   gatePool.pool.push(g);
 }
-function updateGates() {
+function updateGates(dt) {
   for (let i = gatePool.active.length - 1; i >= 0; i--) {
-    const pz = gatePool.active[i].userData.pathZ;
-    if (pz != null && pz < S.pZ - C.GATE_BEHIND) despawnGate(gatePool.active[i]);
+    const g = gatePool.active[i];
+    const pz = g.userData.pathZ;
+    if (pz != null && pz < S.pZ - C.GATE_BEHIND) {
+      despawnGate(g);
+      continue;
+    }
+    if (g.userData.flashT > 0 && g.userData.archMats) {
+      g.userData.flashT = Math.max(0, g.userData.flashT - dt);
+      const u = 1 - g.userData.flashT / GATE_FLASH_DUR; // 0 (just flashed) → 1 (fully faded back)
+      for (const m of g.userData.archMats) m.color.copy(g.userData.flashFrom).lerp(GATE_COLOR_MAG, u);
+    }
   }
 }
 function spawnIfNeeded() {
   if (S.mode !== 'PLAYING') return;
   if (gatePool.active.some(g => !g.userData.decided)) return;
+  if (isTutorialMode() && S.gatesSpawned >= TUTORIAL_GATE_COUNT) return;
   if (S.targetGates > 0 && S.gatesCorrect >= S.targetGates) {
     triggerWin();
     return;
@@ -4186,6 +4247,13 @@ function spawnObstacleRow(zWorld) {
 
 function updateObstacles() {
   if (S.mode !== 'PLAYING') return;
+  if (isEasyMode() || isTutorialMode()) {
+    for (let i = obstacleRows.length - 1; i >= 0; i--) {
+      scene.remove(obstacleRows[i].grp);
+      obstacleRows.splice(i, 1);
+    }
+    return;
+  }
   while (S.pZ + 58 > S.nextObstacleZ) {
     const zSpawn = resolveObstacleSpawnZ(S.nextObstacleZ);
     spawnObstacleRow(zSpawn);
@@ -4246,6 +4314,13 @@ function spawnBoostPickup(zWorld) {
 
 function updateBoostPickups(dt) {
   if (S.mode !== 'PLAYING') return;
+  if (isTutorialMode()) {
+    for (let i = boostPickups.length - 1; i >= 0; i--) {
+      scene.remove(boostPickups[i].grp);
+      boostPickups.splice(i, 1);
+    }
+    return;
+  }
   while (S.pZ + 58 > S.nextBoostZ) {
     spawnBoostPickup(S.nextBoostZ);
     S.nextBoostZ += C.BOOST_INTERVAL + Math.random() * 14;
@@ -4613,9 +4688,11 @@ window.addEventListener('keydown', e => {
     else if (k === 'KeyS') { tryActivateDroneShot(); e.preventDefault(); }
     else if (k === 'Escape' || k === 'KeyP') togglePause();
   } else if (S.mode === 'MENU') {
-    if (k === 'Enter' || k === 'Space') startGame();
+    if (k === 'Enter' || k === 'Space') startGame('hard');
   } else if (S.mode === 'GAME_OVER') {
     if (k === 'Enter' || k === 'Space') startGame();
+  } else if (S.mode === 'TUTORIAL_DONE') {
+    if (k === 'Enter' || k === 'Space') startGame('hard');
   } else if (S.mode === 'PAUSED') {
     if (k === 'Escape' || k === 'KeyP' || k === 'Enter') resumeGame();
   }
@@ -4631,8 +4708,9 @@ container.addEventListener('touchstart', e => {
     if (xr < 0.4) setLane(-1);
     else if (xr > 0.6) setLane(1);
     else togglePause();
-  } else if (S.mode === 'MENU') startGame();
+  } else if (S.mode === 'MENU') startGame('hard');
   else if (S.mode === 'GAME_OVER') startGame();
+  else if (S.mode === 'TUTORIAL_DONE') startGame('hard');
   else if (S.mode === 'PAUSED') resumeGame();
 }, { passive: false });
 
@@ -4658,8 +4736,16 @@ function checkDecisions() {
         dom.panelLabel.textContent = '✗ WRONG';
         dom.panelLabel.style.color = '#EF476F';
       }
+      if (isTutorialMode()) flashGateColor(g, correct ? GATE_COLOR_OK : GATE_COLOR_ERR);
       if (correct) onCorrect(nearMiss);
       else onWrong();
+      if (isTutorialMode()) {
+        S.tutorialDecided++;
+        updateHUD();
+        if (S.tutorialDecided >= TUTORIAL_GATE_COUNT) {
+          setTimeout(() => triggerTutorialComplete(), 650);
+        }
+      }
     }
   }
 }
@@ -4690,6 +4776,12 @@ function onCorrect(nearMiss) {
 
 function onWrong() {
   if (S.mode !== 'PLAYING') return;
+  if (isTutorialMode()) {
+    sfx.denied();
+    triggerSlowMo(0.6, 0.14, 0.3);
+    showFloat('TRY AGAIN', '#EF476F', '50%', '40%');
+    return;
+  }
   shakeScreen(0.12, 0.35);
   flashScreen('#EF476F', 0.28);
   showFloat('WRONG', '#EF476F', '50%', '40%');
@@ -4705,7 +4797,8 @@ function setMode(m) {
   dom.menu.classList.toggle('hidden', m !== 'MENU');
   dom.pause.classList.toggle('hidden', m !== 'PAUSED');
   dom.go.classList.toggle('hidden', m !== 'GAME_OVER');
-  if (m === 'PAUSED' || m === 'GAME_OVER' || m === 'MENU') bgmPause();
+  dom.tutdone.classList.toggle('hidden', m !== 'TUTORIAL_DONE');
+  if (m === 'PAUSED' || m === 'GAME_OVER' || m === 'MENU' || m === 'TUTORIAL_DONE') bgmPause();
   if (m !== 'PLAYING') {
     updateBoostHUD();
     updateRunTimerHUD();
@@ -4713,9 +4806,15 @@ function setMode(m) {
 }
 
 function updateHUD() {
-  dom.hp.textContent = S.droneFireReady
-    ? 'CLEAR ALL CHALLENGES · Press S to use drone'
-    : 'CLEAR ALL CHALLENGES · one mistake ends the run';
+  if (isTutorialMode()) {
+    dom.hp.textContent = `TUTORIAL · Gate ${Math.min(S.tutorialDecided + 1, TUTORIAL_GATE_COUNT)}/${TUTORIAL_GATE_COUNT} · <- A = AI · D = REAL ->`;
+  } else if (isEasyMode()) {
+    dom.hp.textContent = 'CLEAR ALL CHALLENGES · Easy mode (no obstacles, no drone)';
+  } else {
+    dom.hp.textContent = S.droneFireReady
+      ? 'CLEAR ALL CHALLENGES · Press S to use drone'
+      : 'CLEAR ALL CHALLENGES · one mistake ends the run';
+  }
   const gatePart = S.targetGates > 0
     ? `${S.gatesCorrect}/${S.targetGates}`
     : `${S.gatesCorrect}`;
@@ -4765,13 +4864,15 @@ function saveBest() {
   }
 }
 
-function startGame() {
+function startGame(difficulty = S.difficulty) {
+  S.difficulty = difficulty === 'easy' ? 'easy' : (difficulty === 'tutorial' ? 'tutorial' : 'hard');
   sfx.ensure();
   sfx.startRun();
   bgmPlayFromStart();
   S.coins = 0;
   S.gatesCorrect = 0;
   S.gatesSpawned = 0;
+  S.tutorialDecided = 0;
   S.pZ = 0;
   S.lane = C.LANE_START;
   S.tgtX = C.LANES[C.LANE_START];
@@ -4913,6 +5014,15 @@ function triggerWin() {
     dom.rb.textContent = S.best > 0 ? `BEST COINS: ${S.best}` : '';
     setMode('GAME_OVER');
   }, 420);
+}
+
+function triggerTutorialComplete() {
+  if (S.mode !== 'PLAYING') return;
+  sfx.winFan();
+  saveBest();
+  S.tScale = 1;
+  dom.td.textContent = `You got ${S.gatesCorrect}/${TUTORIAL_GATE_COUNT} right · Coins: ${S.coins}`;
+  setMode('TUTORIAL_DONE');
 }
 
 window._start = startGame;
@@ -5190,7 +5300,7 @@ function loop() {
     spawnIfNeeded();
     trySpawnDueNewspapers();
     checkDecisions();
-    updateGates();
+    updateGates(raw);
     updateHorizonBillboard();
     updateObstacles();
     updateBoostPickups(raw);
