@@ -42,6 +42,13 @@ npx --yes serve "projects/game/public"
 
 Then open the URL the tool prints (usually something like `http://localhost:3000/`).
 
+## Version 2.0 look
+
+Version 2.0 adds a detailed brick street on the REAL side and a neon city on the AI side. The code is in `projects/game/public/world/`, and its models and textures are in `assets/world/` (from [Poly Haven](https://polyhaven.com), CC0).
+
+- `?look=classic` shows the original graphics.
+- `?quality=high` keeps full quality. Otherwise the game lowers quality by itself when a device can't keep up.
+
 ## Tech notes
 
 - **Three.js** `WebGLRenderer` on a fixed **16:9** play area, HUD overlays, lane-based movement, obstacles, coin pickups, timer/score display, and lightweight audio.

@@ -1,0 +1,7 @@
+@font-face{font-family:Oswald;font-weight:700;src:url(oswald.woff2)}
+html[data-world] body{font-family:Oswald,'Segoe UI',sans-serif}
+html[data-world] :is(#hp,#score-display,.timer-hud,.boost-hud,.ch){color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.75),0 0 14px rgba(0,0,0,.45);font-weight:700;letter-spacing:.04em}
+html[data-world] #hp{max-width:26%;font-size:clamp(10px,1.25vw,16px);line-height:1.3;opacity:.92}
+html[data-world] .ch{font-size:clamp(13px,1.7vw,22px)}
+html[data-world] .screen{background:rgba(8,6,20,.4);backdrop-filter:blur(3px)}
+html[data-world] .pc{background:rgba(12,10,26,.78);border-color:rgba(255,255,255,.18);box-shadow:none}
